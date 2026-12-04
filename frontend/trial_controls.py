@@ -53,7 +53,8 @@ def continuous_controls(workspace, data):
         calculations = {
             c["id"]: c
             for c in data["calculations"]
-            if c.get("method") == "continuous_measurements"
+            if c.get("method")
+            in {"continuous_measurements", "paired_continuous_agreement"}
         }
         if not calculations:
             st.caption("Run a continuous-measurement analysis first.")
@@ -64,8 +65,13 @@ def continuous_controls(workspace, data):
             st.error("Calculation evidence changed. Re-run it before linking values.")
             return
         output = json.loads(Path(calc["output"]["path"]).read_text(encoding="utf-8"))
-        kind = st.selectbox("Result type", ["summary", "model"])
-        rows = output["results" if kind == "summary" else "models"]
+        kind = st.selectbox(
+            "Result type",
+            ["agreement"]
+            if calc["method"] == "paired_continuous_agreement"
+            else ["summary", "model"],
+        )
+        rows = output["models" if kind == "model" else "results"]
         if not rows:
             st.info("This calculation has no rows of that type.")
             return
@@ -75,7 +81,11 @@ def continuous_controls(workspace, data):
             format_func=lambda i: (
                 str(rows[i].get("group"))
                 + ": "
-                + str(rows[i].get("variable", rows[i].get("outcome")))
+                + str(
+                    rows[i].get(
+                        "variable", rows[i].get("outcome", rows[i].get("label"))
+                    )
+                )
             ),
         )
         row = rows[n]
@@ -92,9 +102,15 @@ def continuous_controls(workspace, data):
                 "excluded_missing",
             ]
         )
+        if kind == "agreement":
+            from utils.agreement_recipe import FIELDS
+
+            fields = sorted(FIELDS)
         field = st.selectbox("Calculated field", fields)
-        selector = {"kind": kind, "group": row["group"], "field": field}
-        if kind == "summary":
+        selector = {"kind": kind, "group": row.get("group"), "field": field}
+        if kind == "agreement":
+            selector = {"kind": kind, "pair_id": row["id"], "field": field}
+        elif kind == "summary":
             selector["variable"] = row["variable"]
         else:
             selector.update(outcome=row["outcome"], predictors=row["predictors"])

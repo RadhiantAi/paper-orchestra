@@ -135,3 +135,9 @@ intake, calculation-linked continuous values in Word prose/tables, and controlle
 legacy XLS conversion. These are available in the review interface and project
 CLI. Strict mode is opt-in for new projects; XLS conversion currently requires
 installed Excel on Windows. Visual and scientific review remain human decisions.
+
+The [source readiness and agreement guide](docs/evidence-readiness.md) covers
+the required source checklist for new protocol freezes, explicit cohort flows,
+paired continuous agreement analysis, linked bias/ICC figures and quantitative
+claim checks. Declared source gaps remain visible; numerical checks do not grant
+scientific or author approval. All controls work offline.

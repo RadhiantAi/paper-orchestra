@@ -49,6 +49,7 @@ def offline_environment(monkeypatch, request):
             "test_frontend.py",
             "test_research_review_ui.py",
             "test_project_review_ui.py",
+            "test_evidence_controls.py",
         } and address[0] in {
             "127.0.0.1",
             "::1",

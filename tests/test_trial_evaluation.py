@@ -36,6 +36,21 @@ from tests.test_strict_trial_extensions import trial, allow, continuous
 from tests.test_project_workflow import fixture_render
 
 
+def synthetic_readiness(w):
+    from utils.evidence_readiness import CATEGORIES, save_readiness
+
+    for category in CATEGORIES:
+        save_readiness(
+            w,
+            {
+                "id": category,
+                "status": "not_applicable",
+                "reason": "Synthetic software fixture only; no scientific reconstruction",
+                "reviewer": "Fixture",
+            },
+        )
+
+
 def planned(tmp_path):
     w = trial(tmp_path)
     source = tmp_path / "primary.txt"
@@ -52,6 +67,7 @@ def planned(tmp_path):
         "exposure_statement": "Fixture data only",
         "recipes": [],
     }
+    synthetic_readiness(w)
     freeze_protocol(w, protocol, "Reviewer", "Before analysis")
     return w, source, ref
 
@@ -185,6 +201,7 @@ def test_comparison_includes_tracked_insertions_without_approving_them(
         paragraph._p.append(revision)
     doc.save(ref)
     allocate_source(w, ref, "withheld_reference", "Reviewer", "Holdout")
+    synthetic_readiness(w)
     freeze_protocol(
         w,
         {

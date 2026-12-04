@@ -28,11 +28,15 @@ def strict_unexposed(data):
         raise ValueError("A strict project with no recorded unblinding is required.")
 
 
-def freeze_protocol(workspace, protocol, reviewer, reason):
+def freeze_protocol(workspace, protocol, reviewer, reason, allow_incomplete=False):
     require_text(
         protocol, "question", "analysis_plan", "success_criteria", "exposure_statement"
     )
     require_text({"reviewer": reviewer, "reason": reason}, "reviewer", "reason")
+    if type(allow_incomplete) is not bool:
+        raise ValueError(
+            "Explicitly choose whether to proceed with declared evidence gaps."
+        )
     recipes = protocol.get("recipes", [])
     if not isinstance(recipes, list) or any(
         not isinstance(r, dict) or not r.get("name") for r in recipes
@@ -51,6 +55,17 @@ def freeze_protocol(workspace, protocol, reviewer, reason):
 
     def apply(data):
         strict_unexposed(data)
+        from utils.evidence_readiness import audit_readiness
+
+        readiness = audit_readiness(data)
+        if readiness["status"] == "blocked":
+            raise ValueError(
+                "Assess every source category with current evidence before freezing."
+            )
+        if readiness["status"] == "incomplete" and not allow_incomplete:
+            raise ValueError(
+                "Source evidence is incomplete. Explicitly acknowledge the declared gaps to freeze a limited trial."
+            )
         if (
             data.get("trial_protocol")
             or data.get("calculations")
@@ -88,6 +103,9 @@ def freeze_protocol(workspace, protocol, reviewer, reason):
             "inputs": [deepcopy(a["source"]) for a in inputs],
             "reference_hashes": sorted({a["source"]["sha256"] for a in refs}),
             "recipe_hashes": [fingerprint(r) for r in recipes],
+            "evidence_readiness": readiness,
+            "incomplete_evidence_acknowledged": allow_incomplete
+            and readiness["status"] == "incomplete",
         }
         row["identity"] = protocol_identity(row)
         data["trial_protocol"] = row
@@ -107,6 +125,11 @@ def validate_protocol(data):
     row = data.get("trial_protocol")
     if not row or row.get("identity") != protocol_identity(row):
         raise ValueError("Trial protocol is missing or changed.")
+    readiness = row.get("evidence_readiness")
+    if readiness and readiness["identity"] != fingerprint(
+        data.get("evidence_readiness", [])
+    ):
+        raise ValueError("Source completeness decisions changed after protocol freeze.")
     if any(r.get("path") and not current_file(r) for r in row["inputs"]):
         raise ValueError("Prespecified trial input changed.")
     return row

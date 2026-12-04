@@ -34,11 +34,16 @@ def reviewer_controls(workspace, data):
         )
         checks = {
             k: st.checkbox(
-                k.replace("_", " ").capitalize() + " checked", key="human_" + kind + target + k
+                k.replace("_", " ").capitalize() + " checked",
+                key="human_" + kind + target + k,
             )
             for k in sorted(CHECKS[kind])
         }
-        decision = st.selectbox("Human check decision", ["unresolved", "accepted"], key="decision_" + kind + target)
+        decision = st.selectbox(
+            "Human check decision",
+            ["unresolved", "accepted"],
+            key="decision_" + kind + target,
+        )
         manuscript = quote = None
         if kind == "calculation_interpretation":
             manuscript = st.text_input("Manuscript evidence for interpretation review")
@@ -95,6 +100,13 @@ def trial_controls(workspace, data):
             criteria = st.text_area("Trial success criteria")
             exposure = st.text_area("What the trial operator has already seen")
             recipes = st.text_area("Exact planned recipes as a JSON list", "[]")
+            from utils.evidence_readiness import audit_readiness
+
+            st.write("Source readiness: " + audit_readiness(data)["status"])
+            gaps = st.checkbox(
+                "Proceed with the declared source gaps as a limited trial",
+                key="allow_incomplete_trial",
+            )
             if st.button("Freeze protocol and admitted inputs"):
                 action(
                     lambda: freeze_protocol(
@@ -108,6 +120,7 @@ def trial_controls(workspace, data):
                         },
                         who,
                         why,
+                        allow_incomplete=gaps,
                     )
                 )
         elif not data.get("trial_freeze"):
@@ -162,6 +175,22 @@ def plot_controls(workspace, data):
             item = {"result_id": rid, "label": label}
             if interval:
                 item["interval_id"] = interval
+            if (
+                rows[rid]["selector"].get("kind") == "agreement"
+                and rows[rid]["selector"].get("field") == "bias"
+            ):
+                limits = st.selectbox(
+                    "Agreement limits for " + rid,
+                    [None]
+                    + [
+                        k
+                        for k, r in rows.items()
+                        if r["selector"].get("field") == "limits_of_agreement"
+                    ],
+                    key="plot_limits_" + rid,
+                )
+                if limits:
+                    item["limits_id"] = limits
             items.append(item)
         fid = st.text_input("Statistical figure ID", "continuous-summary")
         title = st.text_input("Statistical figure title")

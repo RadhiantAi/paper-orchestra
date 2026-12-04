@@ -15,17 +15,32 @@ def source_recovery(workspace, data):
     from frontend.project_review import action, source_label
     from utils.source_recovery import source_inventory, recover_ocr, confirm_ocr
 
-    from utils.source_structure import inspect_structure, allocate_source, ROLES, allocation_findings
+    from utils.source_structure import (
+        inspect_structure,
+        allocate_source,
+        ROLES,
+        allocation_findings,
+    )
     from frontend.trial_controls import intake_controls
+
     intake_controls(workspace, data)
     from frontend.evaluation_controls import reviewer_controls, trial_controls
+
     reviewer_controls(workspace, data)
+    from frontend.evidence_controls import readiness_controls
+
+    readiness_controls(workspace, data)
     trial_controls(workspace, data)
     with st.expander("Review workbook structure before choosing trial sources"):
-        st.caption("Inspect occupancy and cell types without displaying values. Keep withheld originals outside this project. Structural clues do not prove a source is primary data.")
+        st.caption(
+            "Inspect occupancy and cell types without displaying values. Keep withheld originals outside this project. Structural clues do not prove a source is primary data."
+        )
         path = st.text_input("Original source path outside the project")
         if st.button("Inspect workbook structure"):
-            report = action(lambda: inspect_structure(path), "Structure inspected; choose its role after review.")
+            report = action(
+                lambda: inspect_structure(path),
+                "Structure inspected; choose its role after review.",
+            )
             if report:
                 st.json(report)
         role = st.selectbox("Source allocation", ROLES)
@@ -92,9 +107,15 @@ def analysis_screen(workspace, data):
     from frontend.project_review import action
     from utils.analysis_recipes import run_recipe, register_proportions
     from frontend.trial_controls import continuous_controls
+
     continuous_controls(workspace, data)
     from frontend.evaluation_controls import plot_controls
+
     plot_controls(workspace, data)
+    from frontend.evidence_controls import flow_controls, quantitative_controls
+
+    flow_controls(workspace, data)
+    quantitative_controls(workspace, data)
 
     with st.expander("Run a reproducible analysis"):
         st.caption(
@@ -109,6 +130,7 @@ def analysis_screen(workspace, data):
                 "clustered_binary_agreement",
                 "multirater_fleiss",
                 "continuous_measurements",
+                "paired_continuous_agreement",
             ],
         )
         examples = {
@@ -118,26 +140,75 @@ def analysis_screen(workspace, data):
             "clustered_binary_agreement": "cluster_id,n00,n01,n10,n11,missing_count",
             "multirater_fleiss": "unit_id,n0,n1,missing_count",
             "continuous_measurements": "unit_id,group,x,y",
+            "paired_continuous_agreement": "unit_id,reference,comparison",
         }
         st.code(examples[name])
         from frontend.project_home import selected_file
 
-        source = selected_file(
-            workspace, "Analysis CSV file", "analysis_csv", ("csv",)
-        )
+        source = selected_file(workspace, "Analysis CSV file", "analysis_csv", ("csv",))
         unit = st.text_input("Independent sampling unit")
         independent = st.checkbox(
-            "I confirm each row represents an independent unit" if name == "continuous_measurements" else "I confirm these counts represent independent sampling units"
+            "I confirm each row represents an independent unit"
+            if name in {"continuous_measurements", "paired_continuous_agreement"}
+            else "I confirm these counts represent independent sampling units"
         )
         design = {}
+        if name == "paired_continuous_agreement":
+            st.caption(
+                "Two measurements per independent unit. Differences are comparison minus reference. Intervals are exploratory paired bootstrap estimates. Original analyses remain separate."
+            )
+            unit_lines = st.text_area(
+                "Paired measurement columns and units (column,unit per line)",
+                "reference,mm\ncomparison,mm",
+            )
+            pair_lines = st.text_area(
+                "Measurement pairs (id,label,reference column,comparison column per line)",
+                "dimension,Dimension,reference,comparison",
+            )
+            design["missingness_reason"] = st.text_input(
+                "Reason for missing paired measurements"
+            )
+            design["icc_model"] = st.selectbox(
+                "ICC model", ["unconfirmed", "two_way_mixed", "two_way_random"]
+            )
+            design["icc_measurement"] = "single"
+            st.caption(
+                "Single-measurement ICC only. Both absolute agreement and consistency are reported."
+            )
+            design["normal_difference_assumption_confirmed"] = st.checkbox(
+                "I have checked approximate normality of the paired differences"
+            )
+            design["constant_bias_assumption_confirmed"] = st.checkbox(
+                "I have checked constant bias and spread across measurement magnitude"
+            )
         if name == "continuous_measurements":
-            st.caption("One independent anonymous unit per row. Blank measurements mean missing; no imputation. This records technical method checks, not scientific or author approval.")
-            unit_lines = st.text_area("Measurement columns and units (column,unit per line)", "x,mm\ny,mm")
-            group_lines = st.text_area("Group codes and meanings (code,meaning per line)", "A,Sample A")
+            st.caption(
+                "One independent anonymous unit per row. Blank measurements mean missing; no imputation. This records technical method checks, not scientific or author approval."
+            )
+            unit_lines = st.text_area(
+                "Measurement columns and units (column,unit per line)", "x,mm\ny,mm"
+            )
+            group_lines = st.text_area(
+                "Group codes and meanings (code,meaning per line)", "A,Sample A"
+            )
             design["group_definition"] = st.text_input("How groups were defined")
-            design["missingness_reason"] = st.text_input("Reason for missing measurements (state unknown if unresolved)")
-            design["predictors"] = [x.strip() for x in st.text_input("Predictor columns, separated by commas", "x").split(",") if x.strip()]
-            design["outcomes"] = [x.strip() for x in st.text_input("Outcome columns, separated by commas", "y").split(",") if x.strip()]
+            design["missingness_reason"] = st.text_input(
+                "Reason for missing measurements (state unknown if unresolved)"
+            )
+            design["predictors"] = [
+                x.strip()
+                for x in st.text_input(
+                    "Predictor columns, separated by commas", "x"
+                ).split(",")
+                if x.strip()
+            ]
+            design["outcomes"] = [
+                x.strip()
+                for x in st.text_input(
+                    "Outcome columns, separated by commas", "y"
+                ).split(",")
+                if x.strip()
+            ]
         if name.startswith("clustered_"):
             design["independent_clusters_confirmed"] = st.checkbox(
                 "I confirm independence between whole clusters"
@@ -171,13 +242,34 @@ def analysis_screen(workspace, data):
         who = st.text_input("Analysis reviewer")
         why = st.text_area("Analysis method and assumptions checked")
         if st.button("Run local analysis"):
+            if name == "paired_continuous_agreement":
+                from frontend.evidence_controls import parse_agreement_definitions
+
+                parsed = action(
+                    lambda: parse_agreement_definitions(unit_lines, pair_lines),
+                    "Definitions read.",
+                )
+                if parsed is None:
+                    return
+                design.update(parsed)
             if name == "continuous_measurements":
+
                 def parse_lines(text):
-                    pairs = [line.split(",", 1) for line in text.splitlines() if line.strip()]
-                    if any(len(pair) != 2 for pair in pairs) or len({p[0].strip() for p in pairs}) != len(pairs):
-                        raise ValueError("Use unique column/code names with one comma and a meaning per line.")
+                    pairs = [
+                        line.split(",", 1) for line in text.splitlines() if line.strip()
+                    ]
+                    if any(len(pair) != 2 for pair in pairs) or len(
+                        {p[0].strip() for p in pairs}
+                    ) != len(pairs):
+                        raise ValueError(
+                            "Use unique column/code names with one comma and a meaning per line."
+                        )
                     return {key.strip(): value.strip() for key, value in pairs}
-                parsed = action(lambda: (parse_lines(unit_lines), parse_lines(group_lines)), "Definitions read.")
+
+                parsed = action(
+                    lambda: (parse_lines(unit_lines), parse_lines(group_lines)),
+                    "Definitions read.",
+                )
                 if parsed is None:
                     return
                 design["units"], design["groups"] = parsed
@@ -204,8 +296,11 @@ def analysis_screen(workspace, data):
         if calculations:
             cid = st.selectbox("Calculation to inspect", list(calculations))
             from utils.analysis_recipes import verify_calculation
+
             if not verify_calculation(calculations[cid]):
-                st.error("Calculation files changed. Re-run the analysis before inspecting it here.")
+                st.error(
+                    "Calculation files changed. Re-run the analysis before inspecting it here."
+                )
                 return
             output = action(
                 lambda: json.loads(
@@ -295,7 +390,13 @@ def journal_screen(workspace, data):
     manuscript = st.text_input("Manuscript for journal checks")
     if manuscript:
         from utils.strict_trial import admit_file
-        if action(lambda: (admit_file(workspace, manuscript), True)[1], "Input checked.") is None:
+
+        if (
+            action(
+                lambda: (admit_file(workspace, manuscript), True)[1], "Input checked."
+            )
+            is None
+        ):
             return
         text = action(lambda: doc_text(manuscript), "Manuscript opened locally.")
         if text is not None:
@@ -353,7 +454,13 @@ def figure_editor(workspace, data):
         why = st.text_input("Masking reason")
         if st.button("Create masked copy"):
             from utils.strict_trial import admit_file
-            if action(lambda: (admit_file(workspace, original), True)[1], "Input checked.") is None:
+
+            if (
+                action(
+                    lambda: (admit_file(workspace, original), True)[1], "Input checked."
+                )
+                is None
+            ):
                 return
             action(
                 lambda: mask_image(

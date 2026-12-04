@@ -21,8 +21,12 @@ VERSION = "2"
 
 def recipe_code_hash():
     return fingerprint(
-        [digest(__file__), digest(Path(__file__).with_name("design_recipes.py")),
-         digest(Path(__file__).with_name("continuous_recipe.py"))]
+        [
+            digest(__file__),
+            digest(Path(__file__).with_name("design_recipes.py")),
+            digest(Path(__file__).with_name("continuous_recipe.py")),
+            digest(Path(__file__).with_name("agreement_recipe.py")),
+        ]
     )
 
 
@@ -58,8 +62,14 @@ def kappa(cells):
 def calculate(recipe, rows):
     from utils.design_recipes import NAMES, calculate_design
 
+    if recipe.get("name") == "paired_continuous_agreement":
+        from utils.agreement_recipe import calculate_agreement
+
+        return calculate_agreement(recipe, rows)
+
     if recipe.get("name") == "continuous_measurements":
         from utils.continuous_recipe import calculate_continuous
+
         return calculate_continuous(recipe, rows)
     if recipe.get("name") in NAMES:
         return calculate_design(recipe, rows)
@@ -175,8 +185,10 @@ def calculate(recipe, rows):
 def run_recipe(workspace, recipe, source, output, reviewer, reason):
     from utils.trial_evaluation import check_recipe
     from utils.project_store import load_project
+
     check_recipe(load_project(workspace), recipe)
     from utils.strict_trial import admit_file
+
     admit_file(workspace, source)
     if not reviewer.strip() or not reason.strip():
         raise ValueError("Reviewer and reason required for a calculation run.")
@@ -196,7 +208,11 @@ def run_recipe(workspace, recipe, source, output, reviewer, reason):
     if destination.exists():
         raise ValueError("Choose a new analysis folder.")
     destination.mkdir(parents=True)
-    snapshot = destination / ("measurement-input.csv" if recipe["name"] == "continuous_measurements" else "aggregate-input.csv")
+    snapshot = destination / (
+        "measurement-input.csv"
+        if recipe["name"] in {"continuous_measurements", "paired_continuous_agreement"}
+        else "aggregate-input.csv"
+    )
     snapshot.write_bytes(source.read_bytes())
     if digest(snapshot) != original["sha256"]:
         raise ValueError("Input changed during calculation.")
