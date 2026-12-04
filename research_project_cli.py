@@ -42,20 +42,34 @@ def main(argv=None):
     p.add_argument("--workspace", required=True)
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("init")
+    for command in ("source-readiness", "cohort-flow"):
+        a = sub.add_parser(command)
+        a.add_argument("record", help="JSON decision or aggregate flow record")
+    for command in ("readiness-check", "cohort-check"):
+        a = sub.add_parser(command)
+        a.add_argument("--output", required=True)
     a = sub.add_parser("review-check")
     a.add_argument("kind", choices=["workbook_visual", "calculation_interpretation"])
     a.add_argument("target")
-    a.add_argument("checks", help="JSON object with each required checkbox explicitly recorded")
+    a.add_argument(
+        "checks", help="JSON object with each required checkbox explicitly recorded"
+    )
     a.add_argument("--decision", required=True, choices=["accepted", "unresolved"])
     a.add_argument("--manuscript")
     a.add_argument("--quote")
     a.add_argument("--reviewer", required=True)
     a.add_argument("--reason", required=True)
-    for command, field in [("trial-protocol", "protocol"), ("trial-draft", "draft"), ("trial-freeze", "directory")]:
+    for command, field in [
+        ("trial-protocol", "protocol"),
+        ("trial-draft", "draft"),
+        ("trial-freeze", "directory"),
+    ]:
         a = sub.add_parser(command)
         a.add_argument(field)
         a.add_argument("--reviewer", required=True)
         a.add_argument("--reason", required=True)
+        if command == "trial-protocol":
+            a.add_argument("--allow-incomplete", action="store_true")
     a = sub.add_parser("trial-unblind")
     a.add_argument("--hashes", nargs="+", required=True)
     a.add_argument("--reviewer", required=True)
@@ -72,7 +86,17 @@ def main(argv=None):
     a = sub.add_parser("allocate-host")
     a.add_argument("origin")
     a.add_argument("sha256")
-    a.add_argument("--role", required=True, choices=["candidate_primary", "trial_input", "withheld_reference", "uncertain", "excluded"])
+    a.add_argument(
+        "--role",
+        required=True,
+        choices=[
+            "candidate_primary",
+            "trial_input",
+            "withheld_reference",
+            "uncertain",
+            "excluded",
+        ],
+    )
     a.add_argument("--reviewer", required=True)
     a.add_argument("--reason", required=True)
     a = sub.add_parser("convert-workbook")
@@ -96,7 +120,17 @@ def main(argv=None):
     a.add_argument("--output", required=True)
     a = sub.add_parser("allocate-source")
     a.add_argument("source")
-    a.add_argument("--role", required=True, choices=["candidate_primary", "trial_input", "withheld_reference", "uncertain", "excluded"])
+    a.add_argument(
+        "--role",
+        required=True,
+        choices=[
+            "candidate_primary",
+            "trial_input",
+            "withheld_reference",
+            "uncertain",
+            "excluded",
+        ],
+    )
     a.add_argument("--reviewer", required=True)
     a.add_argument("--reason", required=True)
     a = sub.add_parser("completeness-check")
@@ -259,9 +293,15 @@ def main(argv=None):
     w = args.workspace
     c = args.command
     from utils.strict_trial import admit_file
+
     # Structure/allocation inspect metadata only; all other direct evidence readers
     # must admit external files before opening their contents.
-    if (Path(w) / "project.json").exists() and c not in {"init", "restore", "allocate-source", "source-structure"}:
+    if (Path(w) / "project.json").exists() and c not in {
+        "init",
+        "restore",
+        "allocate-source",
+        "source-structure",
+    }:
         for field in ["manuscript", "document", "image", "correction_file"]:
             if getattr(args, field, None):
                 admit_file(w, getattr(args, field))
@@ -272,52 +312,103 @@ def main(argv=None):
     if c == "init":
         create_project(w)
         result = {"status": "created"}
+    elif c in {"source-readiness", "cohort-flow"}:
+        from utils.evidence_readiness import save_readiness
+        from utils.cohort_flow import save_flow
+
+        (save_readiness if c == "source-readiness" else save_flow)(w, read(args.record))
+        result = {"status": "recorded_not_author_approved"}
+    elif c in {"readiness-check", "cohort-check"}:
+        from utils.evidence_readiness import audit_readiness
+        from utils.cohort_flow import audit_flows
+
+        report = (audit_readiness if c == "readiness-check" else audit_flows)(
+            load_project(w)
+        )
+        write_json(args.output, report)
+        result = {"status": report["status"]}
     elif c == "review-check":
         from utils.reviewer_checks import review_check
-        review_check(w, args.kind, args.target, args.reviewer, args.reason, args.decision, read(args.checks), args.manuscript, args.quote)
+
+        review_check(
+            w,
+            args.kind,
+            args.target,
+            args.reviewer,
+            args.reason,
+            args.decision,
+            read(args.checks),
+            args.manuscript,
+            args.quote,
+        )
         result = {"status": "human_check_recorded", "author_approval": False}
     elif c == "trial-protocol":
         from utils.trial_evaluation import freeze_protocol
-        freeze_protocol(w, read(args.protocol), args.reviewer, args.reason)
+
+        freeze_protocol(
+            w, read(args.protocol), args.reviewer, args.reason, args.allow_incomplete
+        )
         result = {"status": "protocol_frozen"}
     elif c == "trial-draft":
         from utils.trial_evaluation import register_draft
+
         register_draft(w, args.draft, args.reviewer, args.reason)
         result = {"status": "operator_draft_declaration_recorded"}
     elif c == "trial-freeze":
         from utils.trial_evaluation import freeze_candidate
+
         freeze_candidate(w, args.directory, args.reviewer, args.reason)
         result = {"status": "candidate_frozen_not_author_approved"}
     elif c == "trial-unblind":
         from utils.trial_evaluation import unblind
+
         unblind(w, args.hashes, args.reviewer, args.reason)
         result = {"status": "explicit_unblinding_recorded"}
     elif c == "trial-compare":
         from utils.trial_evaluation import compare_reference
+
         report = compare_reference(w, args.reference, args.output)
         result = {"status": report["status"], "scope": report["scope"]}
     elif c == "continuous-figure":
         from utils.continuous_figures import export_continuous_figure
+
         row = export_continuous_figure(w, read(args.spec), args.output)
         result = {"status": "figure_exported_not_author_approved", "id": row["id"]}
     elif c == "strict-trial":
         from utils.strict_trial import enable_strict_trial
+
         enable_strict_trial(w, args.reviewer, args.reason)
         result = {"status": "strict_trial_enabled"}
     elif c == "allocate-host":
         from utils.strict_trial import allocate_host
-        allocate_host(w, args.origin, args.sha256, args.role, args.reviewer, args.reason)
+
+        allocate_host(
+            w, args.origin, args.sha256, args.role, args.reviewer, args.reason
+        )
         result = {"status": "host_allocation_recorded"}
     elif c == "convert-workbook":
         from utils.legacy_workbooks import convert_workbook
-        record = convert_workbook(w, args.source, args.output, args.reviewer, args.reason)
+
+        record = convert_workbook(
+            w, args.source, args.output, args.reviewer, args.reason
+        )
         result = {"status": record["status"], "visual_review_required": True}
     elif c == "continuous-result":
         from utils.continuous_results import register_continuous
-        register_continuous(w, args.id, args.calculation_id, read(args.selector), args.label, args.definition, args.precision)
+
+        register_continuous(
+            w,
+            args.id,
+            args.calculation_id,
+            read(args.selector),
+            args.label,
+            args.definition,
+            args.precision,
+        )
         result = {"status": "registered_needs_technical_review"}
     elif c == "review-continuous":
         from utils.continuous_results import review_continuous
+
         review_continuous(w, args.ids, args.reviewer, args.reason)
         result = {"status": "technically_reviewed_not_author_approved"}
     elif c == "workbook-result":
@@ -397,22 +488,31 @@ def main(argv=None):
         }
     elif c == "source-structure":
         from utils.source_structure import inspect_structure
+
         report = inspect_structure(args.source)
         write_json(private_path(args.output), report)
         result = {"status": report["status"], "sheets": len(report["sheets"])}
     elif c == "allocate-source":
         from utils.source_structure import allocate_source
+
         allocate_source(w, args.source, args.role, args.reviewer, args.reason)
         result = {"status": "allocation_recorded_not_author_approval"}
     elif c == "completeness-check":
         from utils.manuscript_completeness import audit_completeness
-        report = audit_completeness(doc_text(args.manuscript), read(args.profile) if args.profile else None)
+
+        report = audit_completeness(
+            doc_text(args.manuscript), read(args.profile) if args.profile else None
+        )
         write_json(private_path(args.output), report)
         result = {"status": report["status"], "findings": len(report["findings"])}
     elif c == "image-locations":
         import hashlib
         from utils.figure_presence import image_occurrences
-        report = [{"location": loc, "sha256": hashlib.sha256(blob).hexdigest()} for blob, loc in image_occurrences(args.document)]
+
+        report = [
+            {"location": loc, "sha256": hashlib.sha256(blob).hexdigest()}
+            for blob, loc in image_occurrences(args.document)
+        ]
         write_json(private_path(args.output), report)
         result = {"status": "saved", "occurrences": len(report)}
     elif c == "inventory":
@@ -548,9 +648,14 @@ def main(argv=None):
         result = release_pack(w, args.directory, args.output)
     # Counts/status only. Never print source contents or recognised patient identifiers.
     print(json.dumps(result, indent=2))
-    if result.get("status") in {"failed", "incomplete", "blocked"} or (
-        c in {"journal-check", "consistency-check", "completeness-check"}
-        and result.get("status") != "checked"
+    if (
+        result.get("status") in {"failed", "incomplete", "blocked"}
+        or (
+            c in {"journal-check", "consistency-check", "completeness-check"}
+            and result.get("status") != "checked"
+        )
+        or (c == "cohort-check" and result.get("status") != "checked")
+        or (c == "readiness-check" and result.get("status") != "complete")
     ):
         raise SystemExit(1)
 

@@ -36,7 +36,7 @@ def figure_values(data, spec):
     values, units, identities, levels = [], set(), {}, set()
     for item in spec["items"]:
         if (
-            set(item) - {"result_id", "interval_id", "label"}
+            set(item) - {"result_id", "interval_id", "limits_id", "label"}
             or not isinstance(item.get("label"), str)
             or not item["label"].strip()
         ):
@@ -59,6 +59,10 @@ def figure_values(data, spec):
                 ("mean", "ci"),
                 ("coefficients", "coefficient_ci"),
             }
+            if a.get("kind") == "agreement":
+                from utils.agreement_recipe import METRICS
+
+                valid_pair = a["field"] in METRICS and b["field"] == a["field"] + "_ci"
             same_selector = {k: v for k, v in a.items() if k != "field"} == {
                 k: v for k, v in b.items() if k != "field"
             }
@@ -79,6 +83,24 @@ def figure_values(data, spec):
             )
             levels.add(calculation["recipe"].get("confidence", 0.95))
             identities[interval["id"]] = result_identity(interval)
+        limits, limits_text = None, None
+        if item.get("limits_id"):
+            limit_row = results.get(item["limits_id"])
+            if (
+                not limit_row
+                or row["selector"].get("kind") != "agreement"
+                or row["selector"].get("field") != "bias"
+                or limit_row["selector"]
+                != {**row["selector"], "field": "limits_of_agreement"}
+                or limit_row["calculation_id"] != row["calculation_id"]
+                or limit_row["unit"] != row["unit"]
+            ):
+                raise ValueError(
+                    "Agreement limits must belong to the same bias calculation and pair."
+                )
+            limits = limit_row["value"]
+            limits_text = formatted[limit_row["id"]]
+            identities[limit_row["id"]] = result_identity(limit_row)
         units.add(row["unit"])
         identities[row["id"]] = result_identity(row)
         values.append(
@@ -89,6 +111,8 @@ def figure_values(data, spec):
                 "interval": bounds,
                 "display_value": formatted[row["id"]],
                 "display_interval": interval_text,
+                "limits_of_agreement": limits,
+                "display_limits": limits_text,
             }
         )
     if len(units) != 1 or len({v["label"] for v in values}) != len(values):
@@ -121,12 +145,22 @@ def export_continuous_figure(workspace, spec, destination):
     fig, ax = plt.subplots(figsize=(9, max(3, len(plot["values"]) * 0.55)))
     try:
         for i, point in enumerate(plot["values"]):
+            if point["limits_of_agreement"]:
+                ax.hlines(
+                    i,
+                    *point["limits_of_agreement"],
+                    linewidth=1,
+                    color="#a34e21",
+                    linestyles="dashed",
+                )
             if point["interval"]:
                 ax.hlines(i, *point["interval"], linewidth=2, color="#315b7d")
             ax.plot(point["value"], i, "o", color="#17354c")
             label = point["display_value"]
             if point["display_interval"]:
                 label += " (" + point["display_interval"] + ")"
+            if point["display_limits"]:
+                label += "; limits " + point["display_limits"]
             ax.annotate(
                 label,
                 (point["value"], i),
@@ -142,6 +176,11 @@ def export_continuous_figure(workspace, spec, destination):
             + (
                 f"\nBars show {plot['confidence'] * 100:g}% confidence intervals"
                 if plot["confidence"]
+                else ""
+            )
+            + (
+                "\nDashed lines: estimated 95% limits of agreement"
+                if any(p["limits_of_agreement"] for p in plot["values"])
                 else ""
             )
         )

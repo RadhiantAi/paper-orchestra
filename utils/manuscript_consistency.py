@@ -35,7 +35,35 @@ def markers(text):
 
 def validate_claim(row):
     require_text(row, "id", "quote", "kind")
-    if row["kind"] == "ranking":
+    fields = {
+        "ranking": {"result_ids", "result_id", "direction"},
+        "outcome": {"classification", "qualification", "evidence"},
+        "universal_direction": {"calculation_id", "pair_id", "direction"},
+        "metric_label": {"result_id", "metric"},
+        "cohort_count": {"flow_id", "stage_id", "count", "unit"},
+    }
+    if row["kind"] not in fields or set(row) - (
+        {"id", "quote", "kind"} | fields[row["kind"]]
+    ):
+        raise ValueError(
+            "Unknown claim fields; evidence mappings cannot contain file receipts."
+        )
+    if "evidence" in row and (
+        not isinstance(row["evidence"], list)
+        or any(
+            not isinstance(e, dict)
+            or set(e) != {"source_id", "source_sha256", "locator", "quote"}
+            for e in row["evidence"]
+        )
+    ):
+        raise ValueError(
+            "Claim evidence must contain only exact source citation fields."
+        )
+    from utils.quantitative_claims import KINDS, validate_quantitative
+
+    if row["kind"] in KINDS:
+        validate_quantitative(row)
+    elif row["kind"] == "ranking":
         ids = row.get("result_ids", [])
         if (
             not isinstance(ids, list)
@@ -69,7 +97,9 @@ def save_claim(workspace, row):
         ids = {r["id"] for r in data["results"]}
         if set(row.get("result_ids", [])) - ids:
             raise ValueError("Claim refers to unknown results.")
-        if row.get("evidence") and not evidence_valid(row["evidence"], data["sources"]):
+        from utils.evidence_readiness import admitted_evidence
+
+        if row.get("evidence") and not admitted_evidence(data, row["evidence"]):
             raise ValueError("Claim evidence must cite current source text.")
         upsert(data.setdefault("claims", []), row)
 
@@ -78,6 +108,9 @@ def save_claim(workspace, row):
 
 def audit_consistency(data, manuscript):
     findings, checked = [], 0
+    from utils.quantitative_claims import KINDS, audit_quantitative, text_candidates
+
+    cache = {}
     by_id = {r["id"]: r for r in data["results"]}
     claims = data.get("claims", [])
     unique(claims)
@@ -100,7 +133,9 @@ def audit_consistency(data, manuscript):
             add("claim_anchor_missing_or_ambiguous", quote, cid)
             continue
         checked += 1
-        if claim["kind"] == "ranking":
+        if claim["kind"] in KINDS:
+            audit_quantitative(data, claim, add, cache)
+        elif claim["kind"] == "ranking":
             rows = [by_id.get(i) for i in claim["result_ids"]]
             if any(r is None or not approved(r) for r in rows):
                 add("ranking_result_unapproved_or_stale", quote, cid, "error")
@@ -129,6 +164,7 @@ def audit_consistency(data, manuscript):
                 add("outcome_evidence_missing_or_stale", quote, cid, "error")
             add("measured_outcome_interpretation_review", quote, cid)
     # Candidate detection is deliberately not a claim that all scientific assertions were checked.
+    text_candidates(manuscript, claims, add)
     for paragraph in manuscript.splitlines():
         if RISK_WORDS.search(paragraph) and not any(
             c["quote"] == paragraph.strip() for c in claims
@@ -155,6 +191,9 @@ def audit_consistency(data, manuscript):
             [figure_identity(f) for f in data["figures"]],
             [(s["id"], s["sha256"]) for s in data["sources"]],
             claims,
+            data.get("cohort_flows", []),
+            data.get("continuous_results", []),
+            data.get("calculations", []),
         ]
     )
     reviews = data.get("consistency_reviews", [])
@@ -176,7 +215,7 @@ def audit_consistency(data, manuscript):
         "checked": checked,
         "findings": pending,
         "reviewed_findings": [r for r in findings if r["reviewed"]],
-        "scope": "Explicit rankings and outcome mappings, selected risk words and recovered colour/shape labels only. No clinical approval, image interpretation or exhaustive semantic check.",
+        "scope": "Explicit ranking, outcome, cohort count, paired direction and metric mappings; selected wording and figure-label clues only. No clinical approval or exhaustive semantic check. Mapping the correct population and claim meaning requires human review.",
     }
 
 

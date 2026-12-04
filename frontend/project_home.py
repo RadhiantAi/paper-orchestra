@@ -74,6 +74,7 @@ def project_home():
                 create_project(path)
                 if strict:
                     from utils.strict_trial import enable_strict_trial
+
                     enable_strict_trial(path, strict_who, strict_why)
                 return path
 
@@ -154,8 +155,19 @@ def selected_file(workspace, label, key, extensions=("docx",)):
 
 def readiness(data):
     from utils.coauthor_review import coauthor_findings
+    from utils.evidence_readiness import audit_readiness
+    from utils.cohort_flow import audit_flows
+
+    evidence = (
+        audit_readiness(data)
+        if data.get("strict_trial") or data.get("evidence_readiness")
+        else {"problems": [], "gaps": []}
+    )
 
     return {
+        "Source completeness decisions": len(evidence["problems"])
+        + len(evidence["gaps"]),
+        "Cohort flow discrepancies": len(audit_flows(data)["findings"]),
         "Changed or missing sources": len(dependency_status(data)),
         "Incomplete sources": sum(
             s["status"] in {"partial", "unreadable"} for s in data["sources"]

@@ -14,6 +14,10 @@ TOKEN = re.compile(r"\{\{continuous:([\w.-]+):value\}\}")
 
 
 def selected_value(calculation, selector):
+    if calculation.get("method") == "paired_continuous_agreement":
+        from utils.agreement_recipe import agreement_value
+
+        return agreement_value(calculation, selector)
     if calculation.get("method") != "continuous_measurements":
         raise ValueError("Select a continuous-measurement calculation.")
     result = json.loads(Path(calculation["output"]["path"]).read_text(encoding="utf-8"))

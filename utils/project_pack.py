@@ -538,6 +538,14 @@ def check_pack(workspace, directory):
     from utils.manuscript_consistency import audit_consistency
 
     consistency = audit_consistency(data, manuscript)
+    from utils.cohort_flow import audit_flows
+    flow_report = audit_flows(data)
+    problems.extend(flow_report["findings"])
+    if data.get("evidence_readiness"):
+        from utils.evidence_readiness import audit_readiness
+        readiness = audit_readiness(data)
+        problems.extend(readiness["problems"])
+        pending.extend({"kind": "declared_source_gap", **g} for g in readiness["gaps"])
     for finding in consistency["findings"]:
         (problems if finding["severity"] == "error" else pending).append(finding)
     if data["results"]:
