@@ -143,6 +143,7 @@ def test_entrypoint_runs_full_suite_after_prechecks(monkeypatch):
 
     monkeypatch.setattr(entrypoint.subprocess, "run", run)
     assert entrypoint.main() == 0
+    assert "--no-cache" in next(command for command in commands if "ruff" in command)
     assert commands[-1][1:] == ["-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
 
 

@@ -8,7 +8,16 @@ def main():
     checks = [
         [sys.executable, "-m", "pip", "check"],
         [sys.executable, "tools/check_build_pins.py"],
-        [sys.executable, "-m", "ruff", "check", "--select", "F821,F822,F823,E9", "."],
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--no-cache",
+            "--select",
+            "F821,F822,F823,E9",
+            ".",
+        ],
         [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"],
     ]
     for command in checks:
