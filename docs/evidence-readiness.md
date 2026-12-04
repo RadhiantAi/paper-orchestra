@@ -191,6 +191,10 @@ and intervals, protocol freezing, private recovery and review-interface actions.
 Negative cases run with the positive cases. All model/network calls remain blocked
 in tests; the Windows interface harness permits local loopback only.
 
+If GitHub does not start automatic checks, run **Offline validation** manually
+against the review branch. The manual trigger runs the same five offline jobs
+with the same permissions and settings. Required checks remain in place.
+
 Method sources, accessed 4 December 2026. Both predate this implementation by more
 than 12 months and are methodological references, not validation of a manuscript:
 
