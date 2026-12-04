@@ -36,6 +36,11 @@ dependency maintenance.
 
 Read [RELIABILITY.md](RELIABILITY.md) for setup, saved runs, spending limits and verification; [DISCOVERY.md](DISCOVERY.md) covers literature sources. [FORK_NOTES.md](FORK_NOTES.md) summarises the fork. The upstream authors listed above created PaperOrchestra; this fork is independently modified.
 
+Run the [portable offline validation](docs/offline-validation.md) with
+`python tools/offline_validation.py`. It includes real OCR and LibreOffice checks.
+Use the [CI recovery guide](docs/ci-recovery.md) when GitHub workflows do not start
+or successful runs are absent from a PR's required checks.
+
 
 PaperOrchestra is a multi-agent framework for automated AI research paper writing. It transforms pre-writing materials (ideas, experimental logs and supplied figures) into draft LaTeX manuscripts, including literature synthesis.
 

@@ -32,6 +32,20 @@ def findings(root):
                     and not re.fullmatch(r"[A-Za-z0-9_.\-/]+@[a-f0-9]{40}", use)
                 ):
                     problems.append("Unpinned action in " + path.name)
+    image = root / "docker" / "offline-validation.Dockerfile"
+    if image.exists():
+        recipe = image.read_text()
+        if not re.search(r"^FROM python:[^\s]+@sha256:[a-f0-9]{64}$", recipe, re.M):
+            problems.append("Unpinned offline validation base image")
+        archives = re.findall(r"https://snapshot\.debian\.org/archive/[^\s]+", recipe)
+        if len(archives) != 2 or any(
+            not re.fullmatch(
+                r"https://snapshot\.debian\.org/archive/debian(?:-security)?/\d{8}T\d{6}Z/",
+                url,
+            )
+            for url in archives
+        ):
+            problems.append("Offline validation requires dated Debian archives")
     return problems
 
 
