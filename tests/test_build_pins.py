@@ -24,3 +24,15 @@ def test_floating_reusable_workflow_in_yaml_is_rejected(tmp_path):
         "jobs:\n  check:\n    uses: example/repo/.github/workflows/check.yml@main\n"
     )
     assert findings(tmp_path) == ["Unpinned action in test.yaml"]
+
+
+def test_floating_validation_dependencies_are_rejected(tmp_path):
+    (tmp_path / "requirements-lock.txt").write_text("example==1.0\n")
+    (tmp_path / "docker").mkdir()
+    (tmp_path / "docker/offline-validation.Dockerfile").write_text(
+        "FROM python:3.14-slim\nRUN apt-get update\n"
+    )
+    assert findings(tmp_path) == [
+        "Unpinned offline validation base image",
+        "Offline validation requires dated Debian archives",
+    ]
