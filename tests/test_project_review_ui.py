@@ -3,6 +3,34 @@ from utils.project_store import create_project, load_project
 from utils.project_review import import_host, query_status
 
 
+def test_reconciliation_screen_records_evidence_without_author_approval(tmp_path, monkeypatch):
+    from tests.test_watershed_followups import reconciled
+    w, revision, _ = reconciled(tmp_path, monkeypatch)
+    app = AppTest.from_string(
+        "from frontend.project_review import render_project\nrender_project(" + repr(str(revision)) + ")"
+    ).run(timeout=30)
+    assert not app.exception
+    values = {
+        "Exact recovered evidence quotation": "12.5 mm",
+        "Historical answer or source completeness difference": "Earlier published value",
+        "What still needs current confirmation": "Author must confirm applicability",
+    }
+    for label, value in values.items():
+        next(x for x in app.text_area if x.label == label).set_value(value)
+    next(x for x in app.text_input if x.label == "Reconciliation reviewer").set_value("Fixture")
+    next(x for x in app.text_input if x.label == "Reconciliation reason").set_value("Exact reference compared")
+    next(x for x in app.button if x.label == "Record historical evidence without closing the question").click().run(timeout=30)
+    assert not app.exception
+    data = load_project(revision)
+    assert len(data["reconciliation"]) == 1
+    assert query_status(data["queries"][0], data["sources"]) == "open"
+    frozen_app = AppTest.from_string(
+        "from frontend.project_review import render_project\nrender_project(" + repr(str(w)) + ")"
+    ).run(timeout=30)
+    assert not frozen_app.exception
+    assert any(b.label == "Create separate reconciliation and revision workspace" for b in frozen_app.button)
+
+
 def test_strict_trial_and_legacy_controls_are_available_offline(tmp_path):
     create_project(tmp_path)
     app = AppTest.from_string(

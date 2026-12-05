@@ -68,6 +68,10 @@ def render_project(workspace):
         "This review screen works locally. It makes no model calls or external searches."
     )
     data = load_project(workspace)
+    from frontend.reconciliation_controls import reconciliation_controls
+
+    reconciliation_controls(workspace, data)
+    from frontend.figure_review_controls import figure_review_controls
     if "_saved_notice" in st.session_state:
         st.success(st.session_state.pop("_saved_notice"))
     from frontend.project_home import readiness, selected_file, recovery_screen
@@ -337,6 +341,7 @@ def render_project(workspace):
 
         consistency_screen(workspace, data)
     with figures:
+        figure_review_controls(workspace, data)
         st.subheader("Figure checks")
         if data["figures"]:
             choices = {f["id"]: f for f in data["figures"]}

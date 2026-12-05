@@ -259,7 +259,7 @@ def recovery_screen(workspace):
     )
     encrypted = st.checkbox("Encrypt the recovery export", value=False)
     st.caption(
-        "Encrypted exports hide file names and contents. Use a long, unique passphrase stored separately. A lost passphrase cannot be recovered. Source and restored folders remain unencrypted. Encrypted exports support up to 127 MiB of source content."
+        "Encrypted exports hide file names and contents and support the 2 GiB project budget. Use a long, unique passphrase stored separately. A lost passphrase cannot be recovered. Source, temporary and restored storage must be protected separately. Older encrypted backups remain readable."
     )
     destination = st.text_input(
         "New private backup ZIP",

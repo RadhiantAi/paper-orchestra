@@ -80,8 +80,8 @@ def test_encryption_rejects_weak_password_wrong_suffix_and_oversize(
     assert not (tmp_path / "weak.porx").exists()
     with pytest.raises(ValueError, match=".porx"):
         backup_project(root, tmp_path / "wrong.zip", password=PASSWORD)
-    monkeypatch.setattr(recovery_crypto, "MAX_PLAINTEXT", 1024)
-    with pytest.raises(ValueError, match="127 MiB"):
+    monkeypatch.setattr(recovery_crypto, "MAX_STREAM", 32)
+    with pytest.raises(ValueError, match="payload limit"):
         backup_project(root, tmp_path / "large.porx", password=PASSWORD)
     assert not (tmp_path / "large.porx").exists()
 

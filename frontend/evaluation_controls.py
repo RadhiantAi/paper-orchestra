@@ -149,6 +149,14 @@ def trial_controls(workspace, data):
                 report = action(lambda: compare_reference(workspace, reference, out))
                 if report:
                     st.write(report)
+            from utils.trial_reconciliation import start_reconciliation
+
+            destination = st.text_input("New post-unblinding workspace", str(Path(workspace).with_name(Path(workspace).name + "-revision")))
+            if st.button("Create separate reconciliation and revision workspace"):
+                result = action(lambda: start_reconciliation(workspace, destination, who, why))
+                if result:
+                    st.write(result)
+                    st.info("Open this new workspace from the project home to review recovered evidence.")
 
 
 def plot_controls(workspace, data):
