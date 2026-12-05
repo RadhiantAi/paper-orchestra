@@ -660,7 +660,7 @@ def check_pack(workspace, directory):
                         {"kind": "unmasked_original_in_pack", "id": fig["id"]}
                     )
     from utils.figure_presence import check_placements
-    placements = check_placements(directory, data["figures"], spec.get("figure_placements", []))
+    placements = check_placements(directory, data["figures"], spec.get("figure_placements", []), data.get("pdf_figure_reviews", []))
     problems.extend(placements["problems"])
     pending.extend(placements["pending"])
     figure_docs = [

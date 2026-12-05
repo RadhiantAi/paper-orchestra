@@ -19,18 +19,36 @@ RISK_WORDS = re.compile(
     r"\b(highest|lowest|best|superior|validat\w*|proven|effectiveness)\b", re.I
 )
 MARKERS = re.compile(
-    r"\b(red|green|black|white|blue|yellow)\s+(asterisks?|arrows?|circles?|stars?)\b",
+    r"\b(?:(red|green|black|white|blue|yellow)[\s-]+)?(?:(dashed|dotted|solid)[\s-]+)?(asterisks?|arrows?|circles?|stars?)\b",
     re.I,
 )
 
 
 def markers(text):
-    return sorted(
-        {
-            colour.lower() + " " + shape.lower().rstrip("s")
-            for colour, shape in MARKERS.findall(text)
-        }
-    )
+    found = set()
+    for match in MARKERS.finditer(text.lower()):
+        # A recovered label can explicitly record absence. Restrict this to
+        # short local grammar; do not infer long-range semantic negation.
+        before, after = text[:match.start()].lower(), text[match.end():].lower()
+        if re.search(r"\b(?:no|without)\s+(?:(?:directional|coloured|colored)\s+)*$", before) or re.match(r"^\s+(?:are\s+)?(?:absent|not\s+present)\b", after):
+            continue
+        colour, style, shape = match.groups()
+        found.add(" ".join(x for x in (colour, style, shape.rstrip("s")) if x))
+    return sorted(found)
+
+
+def markers_compatible(left, right):
+    """Unspecified colour/style is unknown; explicit conflicting attributes warn."""
+    def compatible(a, b):
+        a, b = a.split(), b.split()
+        if a[-1] != b[-1]:
+            return False
+        colours = {"red", "green", "black", "white", "blue", "yellow"}
+        styles = {"dashed", "dotted", "solid"}
+        return all(not (x := set(a) & group) or not (y := set(b) & group) or x == y
+                   for group in (colours, styles))
+    return all(any(compatible(a, b) for b in right) for a in left) and all(
+        any(compatible(a, b) for a in left) for b in right)
 
 
 def validate_claim(row):
@@ -175,7 +193,7 @@ def audit_consistency(data, manuscript):
         recovered = set(markers(" ".join(p["source_label"] for p in fig["panels"])))
         if expected or recovered:
             checked += 1
-            if expected != recovered:
+            if not markers_compatible(expected, recovered):
                 add(
                     "figure_marker_label_mismatch",
                     fig["caption"],

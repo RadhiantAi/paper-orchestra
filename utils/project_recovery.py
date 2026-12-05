@@ -9,7 +9,8 @@ import re
 import uuid
 import zipfile
 import tempfile
-import io
+from contextlib import contextmanager
+import shutil
 from datetime import datetime, timezone
 
 from utils.run_control import digest, write_json
@@ -103,9 +104,9 @@ def snapshot(workspace, data):
         blob = (
             json.dumps(data, ensure_ascii=False, indent=2).encode()
             if path == root / "project.json"
-            else path.read_bytes()
+            else None
         )
-        sha = hashlib.sha256(blob).hexdigest()
+        sha = hashlib.sha256(blob).hexdigest() if blob is not None else digest(path)
         target = objects / sha
         if target.exists():
             if digest(target) != sha:
@@ -113,8 +114,16 @@ def snapshot(workspace, data):
                     "Recovery object is corrupt. Preserve and repair the recovery store."
                 )
         else:
-            with target.open("xb") as stream:
-                stream.write(blob)
+            # Stage and verify before publishing a content-addressed object.
+            with tempfile.TemporaryDirectory(dir=recovery) as temp:
+                staged = Path(temp) / "object"
+                if blob is not None:
+                    staged.write_bytes(blob)
+                else:
+                    shutil.copyfile(path, staged)
+                if digest(staged) != sha or (blob is None and staged.stat().st_size != size):
+                    raise ValueError("Source changed while creating recovery snapshot.")
+                staged.rename(target)
         relative = (
             path.relative_to(root).as_posix() if path.is_relative_to(root) else None
         )
@@ -123,7 +132,7 @@ def snapshot(workspace, data):
                 "original": str(path),
                 "relative": relative,
                 "sha256": sha,
-                "bytes": len(blob),
+                "bytes": len(blob) if blob is not None else size,
             }
         )
     manifest = {
@@ -175,32 +184,36 @@ def backup_project(workspace, destination, snapshot_file=None, password=None):
                 or digest(root / ".recovery" / "objects" / sha) != sha
             ):
                 raise ValueError("Snapshot data is corrupt.")
-        from utils.recovery_crypto import MAX_PLAINTEXT, encrypt_archive
+        from utils.recovery_crypto import encrypt_stream, decrypt_stream
 
-        if (
-            password is not None
-            and sum(f["bytes"] for f in manifest["files"]) > MAX_PLAINTEXT - 1024**2
-        ):
-            raise ValueError(
-                "Encrypted exports support up to 127 MiB of source content. Use protected storage for larger projects."
-            )
-        buffer = io.BytesIO() if password is not None else None
-        with zipfile.ZipFile(
-            buffer if buffer is not None else destination,
-            "w" if buffer is not None else "x",
-            zipfile.ZIP_DEFLATED,
-        ) as archive:
-            archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False))
-            for sha in sorted(hashes):
-                archive.write(root / ".recovery" / "objects" / sha, "objects/" + sha)
-        if buffer is not None:
-            envelope = encrypt_archive(buffer.getvalue(), password)
-            # Authenticate and inspect the encrypted representation before writing it.
-            from utils.recovery_crypto import decrypt_archive
-
-            inspect_backup(io.BytesIO(decrypt_archive(envelope, password)))
-            with destination.open("xb") as stream:
-                stream.write(envelope)
+        # Unnamed, automatically closed temporary files keep memory bounded. The
+        # OS temp volume must be protected: plaintext exists there during export.
+        with tempfile.TemporaryFile() as plain, tempfile.TemporaryFile() as encoded:
+            with zipfile.ZipFile(plain, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False))
+                for sha in sorted(hashes):
+                    archive.write(root / ".recovery" / "objects" / sha, "objects/" + sha)
+            inspect_backup(plain)
+            plain.seek(0)
+            if password is not None:
+                encrypt_stream(plain, encoded, password)
+                encoded.seek(0)
+                with tempfile.TemporaryFile() as verified:
+                    decrypt_stream(encoded, verified, password)
+                    inspect_backup(verified)
+                encoded.seek(0)
+            # Publish only a complete checked file. A disk-write failure leaves
+            # no final-looking backup, and a competing destination is preserved.
+            with tempfile.TemporaryDirectory(prefix=".backup-", dir=destination.parent) as staging:
+                staged = Path(staging) / "archive"
+                with staged.open("xb") as stream:
+                    shutil.copyfileobj(encoded if password is not None else plain, stream, 1024**2)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                inspect_backup(staged, password)
+                # A hard link is an atomic, no-overwrite publication on the same
+                # filesystem. Temporary cleanup removes only the staging name.
+                os.link(staged, destination)
     inspect_backup(destination, password)
     return {
         "status": "complete" if manifest["complete"] else "incomplete",
@@ -211,24 +224,27 @@ def backup_project(workspace, destination, snapshot_file=None, password=None):
     }
 
 
+@contextmanager
 def _archive_source(path, password=None):
-    from utils.recovery_crypto import MAGIC, MAX_ENVELOPE, decrypt_archive
+    from utils.recovery_crypto import MAGIC, STREAM_MAGIC, decrypt_stream
 
     if hasattr(path, "read"):
         path.seek(0)
-        return path
+        yield path
+        return
     path = Path(path)
     with path.open("rb") as stream:
-        encrypted = stream.read(len(MAGIC)) == MAGIC
+        encrypted = stream.read(len(MAGIC)) in {MAGIC, STREAM_MAGIC}
     if encrypted:
         if password is None:
             raise ValueError("This archive requires a passphrase.")
-        if path.stat().st_size > MAX_ENVELOPE:
-            raise ValueError("Encrypted archive exceeds the size limit.")
-        return io.BytesIO(decrypt_archive(path.read_bytes(), password))
+        with tempfile.TemporaryFile() as plain, path.open("rb") as source:
+            decrypt_stream(source, plain, password)
+            yield plain
+        return
     if password is not None or path.suffix.lower() == ".porx":
         raise ValueError("This is not a recognised encrypted recovery archive.")
-    return path
+    yield path
 
 
 def inspect_backup(path, password=None):
@@ -247,7 +263,7 @@ def inspect_backup(path, password=None):
 
 
 def _inspect_backup(path, password=None):
-    with zipfile.ZipFile(_archive_source(path, password)) as archive:
+    with _archive_source(path, password) as source, zipfile.ZipFile(source) as archive:
         infos = archive.infolist()
         names = [i.filename for i in infos]
         if (
@@ -305,8 +321,9 @@ def _inspect_backup(path, password=None):
                     raise ValueError("Unsafe platform-specific recovery path.")
             member = "objects/" + sha
             expected.add(member)
-            blob = archive.read(member)
-            if len(blob) != f["bytes"] or hashlib.sha256(blob).hexdigest() != sha:
+            with archive.open(member) as member_stream:
+                actual = hashlib.file_digest(member_stream, "sha256").hexdigest()
+            if archive.getinfo(member).file_size != f["bytes"] or actual != sha:
                 raise ValueError("Recovery content hash mismatch.")
         if set(names) != expected:
             raise ValueError("Unexpected recovery archive members.")
@@ -368,17 +385,14 @@ def restore_project(archive_path, destination, password=None):
     ) as temp:
         stage = Path(temp) / "project"
         stage.mkdir()
-        with zipfile.ZipFile(_archive_source(archive_path, password)) as archive:
+        with _archive_source(archive_path, password) as source, zipfile.ZipFile(source) as archive:
             for f in manifest["files"]:
                 target = stage / Path(mapping[f["original"]]).relative_to(destination)
-                blob = archive.read("objects/" + f["sha256"])
-                if (
-                    len(blob) != f["bytes"]
-                    or hashlib.sha256(blob).hexdigest() != f["sha256"]
-                ):
-                    raise ValueError("Recovery archive changed during restore.")
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(blob)
+                with archive.open("objects/" + f["sha256"]) as member, target.open("xb") as output:
+                    shutil.copyfileobj(member, output, 1024**2)
+                if target.stat().st_size != f["bytes"] or digest(target) != f["sha256"]:
+                    raise ValueError("Recovery archive changed during restore.")
         original = json.loads((stage / "project.json").read_text(encoding="utf-8"))
         data = relocate(deepcopy(original))
         for source in data.get("sources", []):

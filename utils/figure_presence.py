@@ -106,7 +106,7 @@ def image_occurrences(path):
                         yield pdf.extract_image(xref)["image"], f"page:{number}"
 
 
-def check_placements(directory, figures, mappings):
+def check_placements(directory, figures, mappings, visual_reviews=None):
     from utils.project_pack import image_pixel_hash
 
     directory = Path(directory).resolve()
@@ -156,6 +156,7 @@ def check_placements(directory, figures, mappings):
             for sha, pixels, loc in cache[path]
         ):
             problems.append({"kind": "figure_missing_at_declared_location", **row})
+    manually_reviewed = []
     pending = [
         {"kind": "figure_placement_not_mapped", "id": fid, "panel": label}
         for fid, label in sorted(set(panels) - covered)
@@ -171,6 +172,33 @@ def check_placements(directory, figures, mappings):
                 if not any(
                     r.get("document", "").replace("\\", "/") == pdf for r in rows
                 ):
+                    from utils.figure_review import valid_pdf_review
+
+                    fig = next(f for f in figures if f["id"] == fid)
+                    pdf_path = (directory / pdf).resolve()
+                    reviews = []
+                    if (
+                        pdf_path.is_relative_to(directory)
+                        and pdf_path.is_file()
+                        and pdf_path.with_suffix(".docx").is_file()
+                    ):
+                        reviews = [
+                            r
+                            for r in (visual_reviews or [])
+                            if valid_pdf_review(r, fig, panels[(fid, label)], pdf_path)
+                        ]
+                    if reviews:
+                        manually_reviewed.append(
+                            {
+                                "id": fid,
+                                "panel": label,
+                                "document": pdf,
+                                "method": "manual_visual",
+                                "exact_identity": False,
+                                "review": reviews[-1],
+                            }
+                        )
+                        continue
                     pending.append(
                         {
                             "kind": "rendered_panel_not_mapped",
@@ -182,5 +210,6 @@ def check_placements(directory, figures, mappings):
     return {
         "problems": problems,
         "pending": pending,
+        "manually_reviewed": manually_reviewed,
         "scope": "Exact image identity at declared content locations. Cropping, occlusion, labels and clinical meaning still need visual review.",
     }

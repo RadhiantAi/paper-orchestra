@@ -146,3 +146,8 @@ the required source checklist for new protocol freezes, explicit cohort flows,
 paired continuous agreement analysis, linked bias/ICC figures and quantitative
 claim checks. Declared source gaps remain visible; numerical checks do not grant
 scientific or author approval. All controls work offline.
+
+The [post-unblinding review guide](docs/post-unblinding-review.md) covers separate
+reconciliation workspaces, historical evidence beside current author questions,
+figure version correspondence, file-bound visual PDF checks and streamed
+encrypted recovery archives. Sealed candidates remain unchanged.

@@ -463,10 +463,10 @@ def main(argv=None):
     elif c == "restore":
         from utils.project_recovery import restore_project
 
-        from utils.recovery_crypto import MAGIC
+        from utils.recovery_crypto import MAGIC, STREAM_MAGIC
 
         with Path(args.archive).open("rb") as stream:
-            encrypted = stream.read(len(MAGIC)) == MAGIC
+            encrypted = stream.read(len(MAGIC)) in {MAGIC, STREAM_MAGIC}
         password = None
         if encrypted or args.encrypted:
             from getpass import getpass
